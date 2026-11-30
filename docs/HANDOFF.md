@@ -1,6 +1,6 @@
 # 인수인계: 리서치 → 숏츠 영상 자동화
 
-최종 갱신: 2026-11-25 (2단계)
+최종 갱신: 2026-11-30 (6단계)
 
 ## 목표
 
@@ -62,7 +62,17 @@
   - 화면 문구 시각: on_screen_text 줄마다 처음 들리는 단어(한글은 앞 두 글자, 숫자·약어는 그대로)를 줄 순서대로 찾는다. 영상은 그 단어 0.2초 전에 줄을 띄우고, 못 찾은 줄은 앞 줄 뒤에 띄운다. "우리 해석" 표시는 장면 시작에 뜬다
   - 크레딧 없이 다시 계산: `python -m shorts.voice --run-dir <폴더> --sync-only`(화면 문구를 고친 뒤 등)
   - 한계: "이 점 사일"처럼 여러 단어로 나뉜 소수, "열 배" 같은 고유어 수사, 약어가 아닌 영단어(에이전트)는 바꾸지 않는다
-- [ ] **6. 검수·전달**: 스토리보드를 슬랙으로 보내 승인받기, 결과는 아티팩트나 슬랙으로 전달
+- [x] **6. 검수·전달** (`shorts/review/`, Python): 스토리보드를 슬랙으로 보내 승인받고, 승인된 영상을 같은 스레드로 전달
+  - 순서: `shorts.pipeline` → `python -m shorts.review send --run-dir <폴더>` → (슬랙에서 승인) → `review status` → `shorts.voice` → `npm run render` → `review deliver`
+  - `send`: 장면별 내레이션·화면 문구, 검사의 경고·"사람 확인" 항목을 한 메시지로 보내고 스레드에 `review.md`를 붙인다. 검사 오류가 있으면 보내지 않는다(`--force`로 강제). `--dry-run`은 문구만 출력
+  - 승인 방법: 메시지에 ✅ 반응이나 스레드에 `승인`. 반려는 ❌ 반응이나 `반려: 고칠 내용`(내용이 approval.json의 feedback에 남는다). 둘 다 있으면 반려가 이긴다
+  - `status`: 반응·답글을 읽어 `<폴더>/approval.json`에 적는다. `--wait 60`이면 30초마다 확인하며 최대 60분 기다린다. 종료 코드: 승인 0, 대기·반려 2, 오류 1
+  - 승인은 보낸 순간의 storyboard.json(sha256)에 묶인다. 승인 뒤 스토리보드를 고치면 음성·렌더가 멈추고 다시 보내야 한다. 이전 결정은 approval.json의 history에 남는다
+  - 관문: 크레딧이 드는 `shorts.voice`와 `npm run render`는 승인된 스토리보드에서만 돈다. `--sample`·`--sync-only`·`npm run stills`·`studio`는 승인 없이 된다. 시험용은 `--skip-approval`
+  - `deliver`: `video.mp4`를 검수 스레드에 올리고 AI 생성 표시 안내를 붙인다. 업로드(유튜브 등)는 여전히 수동
+  - 슬랙 준비: 봇을 만들어 권한 `chat:write`, `files:write`, `reactions:read`, `channels:history`(비공개 채널이면 `groups:history`)을 주고 검수 채널에 초대한다. `.env`에 `SLACK_BOT_TOKEN`(xoxb-), `SLACK_REVIEW_CHANNEL`(채널 ID), 선택으로 `SLACK_APPROVERS`(승인할 사람의 사용자 ID, 쉼표로 구분. 비우면 봇이 아닌 누구나). 블로그 알림의 `SLACK_WEBHOOK_URL`(웹훅)은 메시지를 읽을 수 없어 승인에는 못 쓴다
+  - 인터랙티브 버튼은 슬랙이 부를 공개 주소가 필요해서 쓰지 않았다. 반응·답글을 읽는 방식이라 로컬 Mac에서 서버 없이 돈다
+  - 아직 실제 슬랙 워크스페이스로는 돌려 보지 않았다(가짜 응답으로 테스트만 함)
 
 ## 깃 액션 실패 원인 (2026-11 기준)
 
