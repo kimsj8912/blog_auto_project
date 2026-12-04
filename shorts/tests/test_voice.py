@@ -4,6 +4,7 @@ import json
 
 import pytest
 
+from shorts.review import approval
 from shorts.voice import __main__ as cli
 from shorts.voice import typecast
 
@@ -45,6 +46,7 @@ def run_dir(tmp_path, monkeypatch):
     monkeypatch.setenv("TYPECAST_TEMPO", "0.9")
     monkeypatch.setattr(typecast.time, "sleep", lambda s: None)
     (tmp_path / "storyboard.json").write_text(good_storyboard().model_dump_json(), encoding="utf-8")
+    approval.save(tmp_path, {"status": "approved", "storyboard_sha256": approval.fingerprint(tmp_path)})
     return tmp_path
 
 
@@ -98,4 +100,18 @@ def test_missing_env_exits(tmp_path, monkeypatch):
     monkeypatch.delenv("TYPECAST_API_KEY", raising=False)
     (tmp_path / "storyboard.json").write_text(good_storyboard().model_dump_json(), encoding="utf-8")
     with pytest.raises(SystemExit):
-        cli.main(["--run-dir", str(tmp_path)], session=FakeSession())
+        cli.main(["--run-dir", str(tmp_path), "--skip-approval"], session=FakeSession())
+
+
+def test_voice_needs_approved_storyboard(run_dir):
+    approval.save(run_dir, {"status": "pending", "storyboard_sha256": approval.fingerprint(run_dir)})
+    session = FakeSession()
+    with pytest.raises(SystemExit, match="승인"):
+        cli.main(["--run-dir", str(run_dir)], session=session)
+    assert session.calls == []  # 크레딧을 쓰기 전에 멈춘다
+    # 승인 뒤 스토리보드가 바뀌어도 멈춘다
+    approval.save(run_dir, {"status": "approved", "storyboard_sha256": "old"})
+    with pytest.raises(SystemExit, match="바뀌었습니다"):
+        cli.main(["--run-dir", str(run_dir)], session=session)
+    # 미리 듣기는 승인 없이 된다
+    assert cli.main(["--run-dir", str(run_dir), "--sample"], session=session) == 0
