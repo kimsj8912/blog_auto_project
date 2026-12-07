@@ -6,6 +6,8 @@
     python -m shorts.voice --run-dir .local/runs/<폴더> --sample     # 장면 1만 미리 듣기
     python -m shorts.voice --run-dir .local/runs/<폴더> --sync-only  # 자막 표기·화면 문구 시각만 다시(크레딧 안 씀)
 
+스토리보드가 메일 답장으로 승인된 뒤에만 돈다(python -m shorts.review). --sample·--sync-only는 승인 없이 돈다.
+
 결과: <run-dir>/audio/sceneN.wav, <run-dir>/voice.json(장면별 길이와 단어 시각).
 다시 만들 때마다 크레딧이 들므로 기본은 없는 장면만 만든다.
 """
@@ -17,6 +19,8 @@ from pathlib import Path
 
 from shorts.pipeline import timing
 from shorts.pipeline.schemas import Storyboard
+
+from shorts.review import approval
 
 from . import sync, typecast
 
@@ -57,6 +61,7 @@ def main(argv=None, session=None) -> int:
     p.add_argument("--sample", action="store_true", help="장면 1만 voice_sample.wav로 만든다")
     p.add_argument("--sync-only", action="store_true",
                    help="음성은 그대로 두고 자막 표기·화면 문구 시각만 다시 계산한다(크레딧 안 씀)")
+    p.add_argument("--skip-approval", action="store_true", help="스토리보드 승인 확인을 건너뛴다(시험용)")
     args = p.parse_args(argv)
 
     sb_path = args.run_dir / "storyboard.json"
@@ -64,6 +69,10 @@ def main(argv=None, session=None) -> int:
         sys.exit(f"❌ {sb_path}가 없습니다. 먼저 python -m shorts.pipeline 을 실행하세요.")
     storyboard = Storyboard.model_validate_json(sb_path.read_text(encoding="utf-8"))
     scenes = storyboard.scenes
+    if not (args.sample or args.sync_only or args.skip_approval):
+        ok, reason = approval.check(args.run_dir)
+        if not ok:
+            sys.exit(f"❌ {reason} (시험으로 돌리려면 --skip-approval)")
 
     voice_path = args.run_dir / "voice.json"
     old = json.loads(voice_path.read_text(encoding="utf-8")) if voice_path.exists() else {}

@@ -2,8 +2,10 @@
 //   npm run render -- --run-dir ../../.local/runs/<폴더>   → <폴더>/video.mp4
 //   npm run stills -- --run-dir ../../.local/runs/<폴더>   → <폴더>/stills/sceneN.png (겹침 확인용)
 //   npm run studio -- --run-dir ../../.local/runs/<폴더>   → 미리 보기 화면
+// 영상(render)은 스토리보드가 메일 답장으로 승인된 뒤에만 만든다(approval.json). 시험용은 --skip-approval.
 // 크롬이 설치돼 있으면 그것을 쓰고(REMOTION_BROWSER로 바꿀 수 있음), 없으면 Remotion이 받는다.
 import {spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {existsSync, mkdirSync, readFileSync} from 'node:fs';
 import {join, resolve} from 'node:path';
 
@@ -22,6 +24,25 @@ const runDir = resolve(process.cwd(), runArg);
 for (const f of ['storyboard.json', 'voice.json', 'source.json']) {
   if (!existsSync(join(runDir, f))) {
     console.error(`✗ ${join(runDir, f)}가 없습니다. 2단계(shorts.pipeline)와 3단계(shorts.voice)를 먼저 실행하세요.`);
+    process.exit(1);
+  }
+}
+
+// 승인 확인: shorts/review/approval.py의 check()와 같은 규칙.
+const approvalProblem = () => {
+  const path = join(runDir, 'approval.json');
+  if (!existsSync(path)) return '스토리보드 승인 기록이 없습니다. python -m shorts.review send 로 승인받으세요.';
+  const state = JSON.parse(readFileSync(path, 'utf8'));
+  if (state.status !== 'approved') return `스토리보드가 승인되지 않았습니다(${state.status}). python -m shorts.review status 로 확인하세요.`;
+  const sha = createHash('sha256').update(readFileSync(join(runDir, 'storyboard.json'))).digest('hex');
+  if (state.storyboard_sha256 !== sha) return '승인 뒤 storyboard.json이 바뀌었습니다. 다시 보내 승인받으세요.';
+  return null;
+};
+const isRender = !args.includes('--studio') && !args.includes('--stills');
+if (isRender && !args.includes('--skip-approval')) {
+  const problem = approvalProblem();
+  if (problem) {
+    console.error(`✗ ${problem} (시험으로 렌더하려면 --skip-approval)`);
     process.exit(1);
   }
 }
@@ -55,4 +76,5 @@ if (args.includes('--studio')) {
   const out = join(runDir, 'video.mp4');
   remotion(['render', 'src/index.ts', 'Shorts', out]);
   console.log(`✓ 영상: ${out}`);
+  if (isRender) console.log(`  전달: python -m shorts.review deliver --run-dir ${runArg}`);
 }

@@ -114,7 +114,8 @@ def main(argv=None) -> int:
         print("❌ 오류가 있어 다음 단계로 넘기면 안 됩니다. review.md를 보고 고친 뒤 "
               f"--run-dir {run_dir} --from storyboard 로 다시 실행하세요.")
         return 1
-    print("✅ 기계 검사 통과. review.md로 사람 검수 후 승인하세요.")
+    print("✅ 기계 검사 통과. review.md를 읽고 메일로 승인받으세요: "
+          f"python -m shorts.review send --run-dir {run_dir}")
     return 0
 
 
