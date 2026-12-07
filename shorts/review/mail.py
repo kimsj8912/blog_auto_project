@@ -15,6 +15,10 @@ from email.message import EmailMessage
 from email.policy import default as default_policy
 from email.utils import getaddresses
 
+from dotenv import load_dotenv
+
+load_dotenv()  # 로컬 실행은 .env에서 읽는다(typecast.py·gemini_client.py와 같음)
+
 SMTP_HOST, SMTP_PORT = "smtp.gmail.com", 465
 IMAP_HOST, IMAP_PORT = "imap.gmail.com", 993
 # 우리가 보낸 메일 표시. 스레드를 읽을 때 이 메일은 답장으로 세지 않는다.
