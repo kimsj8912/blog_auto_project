@@ -1,6 +1,7 @@
 import os
 import time
-import requests # 슬랙 웹훅용
+import smtplib
+from email.message import EmailMessage
 from rss_parser import fetch_latest_it_news
 from content_generator import select_best_topic_and_summarize, generate_mentoring_post, generate_news_post
 
@@ -67,25 +68,38 @@ def run_automation():
     save_current_category(current_category)
     print(f"\n다음 실행 시에는 카테고리 {'B' if current_category == 'A' else 'A'}가 실행됩니다.")
     
-    # 슬랙 알림 쏘기!
-    send_slack_notification(current_category, title_for_image, filename)
+    # 이메일 알림 보내기
+    send_email_notification(current_category, title_for_image, filename)
     print("\n🎉 모든 작업 완료!")
     
-def send_slack_notification(category, title, filename):
-    """슬랙으로 완료 알림을 전송합니다."""
-    webhook_url = os.getenv("SLACK_WEBHOOK_URL")
-    if not webhook_url:
-        print("⚠️ 슬랙 웹훅 URL이 설정되지 않아 알림을 생략합니다.")
+def send_email_notification(category, title, filename):
+    """Gmail SMTP로 완료 알림 메일을 보냅니다."""
+    sender = os.getenv("GMAIL_ADDRESS")
+    app_password = os.getenv("GMAIL_APP_PASSWORD")
+    if not sender or not app_password:
+        print("⚠️ GMAIL_ADDRESS 또는 GMAIL_APP_PASSWORD가 없어 이메일 알림을 생략합니다.")
         return
+    # 받는 사람을 비워 두면 보내는 계정으로 보냅니다. 여러 명은 쉼표로 구분합니다.
+    recipients = os.getenv("NOTIFY_EMAIL_TO") or sender
 
-    message = {
-        "text": f"🎉 *새로운 블로그 원고 자동 생성 완료!*\n\n* 카테고리: {category}\n* 제목: {title}\n* 파일명: {filename}\n\nGitHub 저장소에서 원고를 확인해 주세요! 🚀"
-    }
+    msg = EmailMessage()
+    msg["Subject"] = f"[블로그 자동화] 새 원고 생성 완료: {title}"
+    msg["From"] = sender
+    msg["To"] = recipients
+    msg.set_content(
+        "🎉 새로운 블로그 원고가 자동 생성되었습니다.\n\n"
+        f"* 카테고리: {category}\n"
+        f"* 제목: {title}\n"
+        f"* 파일명: {filename}\n\n"
+        "GitHub 저장소에서 원고를 확인해 주세요! 🚀\n"
+    )
     try:
-        requests.post(webhook_url, json=message)
-        print("🔔 슬랙 알림 전송 완료!")
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30) as smtp:
+            smtp.login(sender, app_password.replace(" ", ""))
+            smtp.send_message(msg)
+        print("📧 이메일 알림 전송 완료!")
     except Exception as e:
-        print(f"❌ 슬랙 알림 전송 실패: {e}")
+        print(f"❌ 이메일 알림 전송 실패: {e}")
 
 
 if __name__ == "__main__":
