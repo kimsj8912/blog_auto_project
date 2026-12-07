@@ -2,7 +2,7 @@
 //   npm run render -- --run-dir ../../.local/runs/<폴더>   → <폴더>/video.mp4
 //   npm run stills -- --run-dir ../../.local/runs/<폴더>   → <폴더>/stills/sceneN.png (겹침 확인용)
 //   npm run studio -- --run-dir ../../.local/runs/<폴더>   → 미리 보기 화면
-// 영상(render)은 스토리보드가 슬랙에서 승인된 뒤에만 만든다(approval.json). 시험용은 --skip-approval.
+// 영상(render)은 스토리보드가 메일 답장으로 승인된 뒤에만 만든다(approval.json). 시험용은 --skip-approval.
 // 크롬이 설치돼 있으면 그것을 쓰고(REMOTION_BROWSER로 바꿀 수 있음), 없으면 Remotion이 받는다.
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';

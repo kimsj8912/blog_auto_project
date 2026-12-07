@@ -6,7 +6,7 @@
     python -m shorts.voice --run-dir .local/runs/<폴더> --sample     # 장면 1만 미리 듣기
     python -m shorts.voice --run-dir .local/runs/<폴더> --sync-only  # 자막 표기·화면 문구 시각만 다시(크레딧 안 씀)
 
-스토리보드가 슬랙에서 승인된 뒤에만 돈다(python -m shorts.review). --sample·--sync-only는 승인 없이 돈다.
+스토리보드가 메일 답장으로 승인된 뒤에만 돈다(python -m shorts.review). --sample·--sync-only는 승인 없이 돈다.
 
 결과: <run-dir>/audio/sceneN.wav, <run-dir>/voice.json(장면별 길이와 단어 시각).
 다시 만들 때마다 크레딧이 들므로 기본은 없는 장면만 만든다.
