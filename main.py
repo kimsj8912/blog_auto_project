@@ -86,12 +86,18 @@ def send_email_notification(category, title, filename):
     msg["Subject"] = f"[블로그 자동화] 새 원고 생성 완료: {title}"
     msg["From"] = sender
     msg["To"] = recipients
+    # 깃 액션에서 실행되면 그 저장소·브랜치를, 로컬에서는 기본 저장소의 main을 가리킵니다.
+    server = os.getenv("GITHUB_SERVER_URL", "https://github.com")
+    repo = os.getenv("GITHUB_REPOSITORY", "kimsj8912/blog_auto_project")
+    branch = os.getenv("GITHUB_REF_NAME", "main")
+    file_url = f"{server}/{repo}/blob/{branch}/{filename}"
     msg.set_content(
         "🎉 새로운 블로그 원고가 자동 생성되었습니다.\n\n"
         f"* 카테고리: {category}\n"
         f"* 제목: {title}\n"
         f"* 파일명: {filename}\n\n"
-        "GitHub 저장소에서 원고를 확인해 주세요! 🚀\n"
+        f"원고 보러 가기: {file_url}\n"
+        "(메일이 먼저 도착하면 커밋이 반영될 때까지 1~2분 기다려 주세요.) 🚀\n"
     )
     try:
         with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30) as smtp:
