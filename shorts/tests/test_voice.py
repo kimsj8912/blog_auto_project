@@ -59,7 +59,12 @@ def test_full_run_writes_audio_and_voice_json(run_dir):
     assert len(voice["scenes"]) == n and len(session.calls) == n
     first = voice["scenes"][0]
     assert (run_dir / first["file"]).read_bytes() == b"RIFFfake"
-    assert first["scene_seconds"] == pytest.approx(0.6 + first["audio_seconds"] + 0.9)
+    # 첫 장면은 바로 말을 시작하고, 마지막 장면은 짧게 끝낸다.
+    assert first["speech_start"] == 0.1
+    assert first["scene_seconds"] == pytest.approx(0.1 + first["audio_seconds"] + 0.9)
+    middle, last = voice["scenes"][1], voice["scenes"][-1]
+    assert middle["scene_seconds"] == pytest.approx(0.6 + middle["audio_seconds"] + 0.9)
+    assert last["scene_seconds"] == pytest.approx(0.6 + last["audio_seconds"] + 0.6)
     assert first["text_coverage"] == 1.0
     # 앞뒤 문맥을 넘겨 억양을 잇는다.
     assert session.calls[1]["prompt"]["previous_text"] == good_storyboard().scenes[0].narration

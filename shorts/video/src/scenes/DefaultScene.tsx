@@ -37,7 +37,8 @@ export const classifyLines =(lines: string[], numbers: string[]): Line[] =>
   });
 
 const STAGGER = 10; // 시각을 못 찾은 줄은 앞 줄보다 이만큼 늦게(프레임)
-const CUE_LEAD = 0.2; // 단어가 들리기 조금 전에 줄을 띄운다(초)
+const CUE_LEAD = 0.2;
+const HOOK_PREROLL = 15; // 후킹 첫 줄 애니메이션을 이만큼 앞당겨 0프레임에 이미 떠 있게 한다 // 단어가 들리기 조금 전에 줄을 띄운다(초)
 
 /** 줄마다 등장 프레임. 5단계 screenCues(말 시작 기준 초)가 있으면 그 단어가 들릴 때, 없으면 앞 줄 뒤에. */
 export const lineStartFrames = (cues: (number | null)[], count: number, speechStart: number, fps: number): number[] => {
@@ -54,6 +55,8 @@ export const lineStartFrames = (cues: (number | null)[], count: number, speechSt
 export const DefaultScene: React.FC<SceneProps> = ({scene, fps}) => {
   const frame = useCurrentFrame();
   const starts = lineStartFrames(scene.screenCues, scene.on_screen_text.length, scene.speechStart, fps);
+  // 후킹 첫 줄은 첫 프레임부터 보여 준다(숏츠는 첫 화면에서 넘길지 정한다).
+  if (scene.purpose === 'hook' && starts.length) starts[0] = Math.min(starts[0], -HOOK_PREROLL);
   const lines = classifyLines(
     scene.on_screen_text,
     scene.numbers.map((n) => n.display),

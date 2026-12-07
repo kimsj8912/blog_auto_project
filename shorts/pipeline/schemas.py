@@ -62,7 +62,34 @@ class Perspective(BaseModel):
     takeaway: str = Field(description="시청자가 가져갈 한 문장")
 
 
-# ── 3. 스토리보드 ─────────────────────────────────────
+# ── 3. 메시지 설계(핵심 메시지·후킹·엔딩) ─────────────
+
+
+class HookCandidate(BaseModel):
+    pattern: Literal["대비", "반전", "나와의 관련", "통념 깨기", "질문"] = Field(
+        description="후킹 방식")
+    narration: str = Field(description="첫 3초에 읽을 문장. 공백 빼고 25자 안. 숫자·영문은 읽는 소리대로 한글로")
+    screen_text: str = Field(description="첫 화면에 크게 뜰 한 줄. 14자 안. 숫자는 그대로 써도 된다")
+    claim_ids: list[str] = Field(description="근거 claim id")
+    why: str = Field(description="시청자가 왜 넘기지 않고 계속 볼지 한 문장")
+
+
+class MessagePlan(BaseModel):
+    """영상 한 편이 말할 것 하나와, 그것을 여는 후킹·닫는 엔딩."""
+
+    thesis: str = Field(description="핵심 메시지 한 문장. 시청자가 영상을 본 뒤 남에게 한 문장으로 전할 내용. 원문 근거")
+    thesis_claim_ids: list[str] = Field(description="핵심 메시지의 근거 claim id")
+    supporting_claim_ids: list[str] = Field(description="핵심 메시지를 받쳐 줄 근거 claim id 2~3개. 나머지 claim은 영상에 쓰지 않는다")
+    viewer_question: str = Field(description="후킹이 시청자 머릿속에 심을 질문 하나")
+    answer: str = Field(description="엔딩에서 그 질문에 주는 답 한 문장")
+    payoff_interpretation_id: str = Field(description="엔딩 앞뒤에 쓸 우리 해석 하나의 id. 없으면 빈 문자열")
+    ending_action: str = Field(description="시청자가 바로 해 볼 수 있는 행동 하나. '~해 보세요'처럼 단정하지 않게")
+    hook_candidates: list[HookCandidate] = Field(description="서로 다른 방식의 후킹 후보 3개")
+    chosen_hook: int = Field(description="고른 후킹 후보의 번호(0부터)")
+    chosen_reason: str = Field(description="그 후보를 고른 이유 한 문장")
+
+
+# ── 4. 스토리보드 ─────────────────────────────────────
 
 
 class ScreenNumber(BaseModel):
@@ -85,3 +112,19 @@ class Scene(BaseModel):
 class Storyboard(BaseModel):
     title: str
     scenes: list[Scene]
+
+
+# ── 5. 자체 평가 ──────────────────────────────────────
+
+
+class Critique(BaseModel):
+    """스토리보드를 처음 보는 시청자 입장에서 매긴 점수. 기준에 못 미치면 스토리보드를 한 번 다시 쓴다."""
+
+    topic_in_one_sentence: str = Field(description="이 영상의 주제를 시청자 입장에서 한 문장으로. 한 문장으로 말할 수 없으면 그렇다고 쓴다")
+    clarity_score: int = Field(description="주제가 분명한가 1~5. 첫 두 장면 안에 핵심 메시지가 보이고 모든 장면이 그것을 받치면 5")
+    hook_score: int = Field(description="첫 3초에 넘기지 않고 볼 이유가 생기는가 1~5")
+    ending_score: int = Field(description="엔딩이 후킹의 질문에 답하며 깔끔하게 끝나는가 1~5")
+    feedback: list[str] = Field(description="점수를 올리려면 고칠 점. 장면 번호와 함께 구체적으로. 없으면 빈 목록")
+
+    def passed(self, threshold: int = 4) -> bool:
+        return min(self.clarity_score, self.hook_score, self.ending_score) >= threshold

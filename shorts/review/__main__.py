@@ -16,7 +16,7 @@ import sys
 import time
 from pathlib import Path
 
-from shorts.pipeline.schemas import SourceDoc, Storyboard
+from shorts.pipeline.schemas import Critique, MessagePlan, SourceDoc, Storyboard
 
 from . import approval, mail, message
 
@@ -59,9 +59,13 @@ def cmd_send(args, io) -> int:
         return 1
     source = _read(run_dir, "source.json")
     source = SourceDoc(**source) if source else None
+    plan = _read(run_dir, "plan.json")
+    plan = MessagePlan(**plan) if plan else None
+    critique = _read(run_dir, "critique.json")
+    critique = Critique(**critique) if critique else None
 
     if args.dry_run:
-        print(message.review_body(storyboard, verify, source))
+        print(message.review_body(storyboard, verify, source, plan, critique))
         return 0
     old = approval.load(run_dir)
     same = bool(old) and old.get("storyboard_sha256") == approval.fingerprint(run_dir)
@@ -71,7 +75,7 @@ def cmd_send(args, io) -> int:
         return 0 if old["status"] == "approved" else EXIT_WAITING
 
     settings = _settings()
-    msg = message.review_request(settings, storyboard, verify, source, run_dir / "review.md")
+    msg = message.review_request(settings, storyboard, verify, source, run_dir / "review.md", plan, critique)
     try:
         mail.send(settings, msg, io.get("smtp"))
     except mail.MailError as e:

@@ -3,6 +3,9 @@
     python -m shorts.pipeline --source paper.pdf
     python -m shorts.pipeline --source https://arxiv.org/abs/...
     python -m shorts.pipeline --run-dir .local/runs/<폴더> --from storyboard   # 뒷단계만 다시
+    python -m shorts.pipeline --run-dir .local/runs/<폴더> --from plan         # 핵심 메시지·후킹부터 다시
+
+스토리보드를 쓴 뒤 자체 평가(주제·후킹·엔딩 점수)를 하고, 기준에 못 미치면 평가를 반영해 한 번 다시 쓴다.
 
 결과는 기본으로 .local/runs/ 아래(git 제외)에 저장한다.
 """
@@ -17,11 +20,12 @@ from pydantic import BaseModel
 
 from . import report as report_md
 from . import stages
-from .schemas import Analysis, Perspective, SourceDoc, Storyboard
+from .schemas import Analysis, Critique, MessagePlan, Perspective, SourceDoc, Storyboard
 from .sources import load_source
 from .verify import verify
 
-STAGES = ["source", "analysis", "perspective", "storyboard", "verify"]
+STAGES = ["source", "analysis", "perspective", "plan", "storyboard", "verify"]
+REWRITES = 1  # 자체 평가가 기준 미달일 때 스토리보드를 다시 쓰는 횟수
 RUNS_DIR = Path(".local/runs")
 
 
@@ -59,7 +63,7 @@ def main(argv=None) -> int:
     run_dir = args.run_dir
     files = {
         "source": "source.json", "analysis": "analysis.json", "perspective": "perspective.json",
-        "storyboard": "storyboard.json",
+        "plan": "plan.json", "storyboard": "storyboard.json", "critique": "critique.json",
     }
 
     # 1) 원문
@@ -91,19 +95,37 @@ def main(argv=None) -> int:
     else:
         perspective = _load(run_dir / files["perspective"], Perspective)
 
-    # 4) 스토리보드
+    # 4) 메시지 설계: 핵심 메시지 하나, 후킹 후보, 엔딩
     if start <= 3:
-        print("🎬 스토리보드 작성 중...")
-        storyboard = stages.write_storyboard(analysis, perspective)
+        print("🎯 핵심 메시지·후킹 설계 중...")
+        plan = stages.plan_message(analysis, perspective)
+        _save(run_dir / files["plan"], plan)
+    else:
+        plan = _load(run_dir / files["plan"], MessagePlan)
+
+    # 5) 스토리보드와 자체 평가
+    if start <= 4:
+        feedback = None
+        for attempt in range(REWRITES + 1):
+            print("🎬 스토리보드 작성 중..." if attempt == 0 else "🔁 평가를 반영해 다시 쓰는 중...")
+            storyboard = stages.write_storyboard(analysis, perspective, plan, feedback)
+            critique = stages.critique(storyboard, plan)
+            print(f"   평가: 주제 {critique.clarity_score} · 후킹 {critique.hook_score} · 엔딩 {critique.ending_score}")
+            if critique.passed():
+                break
+            feedback = critique.feedback
         _save(run_dir / files["storyboard"], storyboard)
+        _save(run_dir / files["critique"], critique)
     else:
         storyboard = _load(run_dir / files["storyboard"], Storyboard)
+        path = run_dir / files["critique"]
+        critique = Critique.model_validate_json(path.read_text(encoding="utf-8")) if path.exists() else None
 
-    # 5) 원문 대조 검사와 검수 보고서
-    result = verify(source.text, analysis, perspective, storyboard)
+    # 6) 원문 대조·구조 검사와 검수 보고서
+    result = verify(source.text, analysis, perspective, storyboard, plan)
     (run_dir / "verify.json").write_text(
         json.dumps(result.to_dict(), ensure_ascii=False, indent=2), encoding="utf-8")
-    md = report_md.render(source, analysis, perspective, storyboard, result, guide_origin)
+    md = report_md.render(source, analysis, perspective, storyboard, result, guide_origin, plan, critique)
     (run_dir / "review.md").write_text(md, encoding="utf-8")
     print(f"📝 {run_dir / 'review.md'}")
 
