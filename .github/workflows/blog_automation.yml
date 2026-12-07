@@ -32,7 +32,9 @@ jobs:
         # GitHub Secrets에서 키를 가져와 환경 변수로 주입
         SERPER_API_KEY: ${{ secrets.SERPER_API_KEY }}
         GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+        GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+        NOTIFY_EMAIL_TO: ${{ secrets.NOTIFY_EMAIL_TO }}
       run: python main.py
 
     - name: 5. 생성된 원고, 상태 기록을 저장소에 커밋(Commit)
