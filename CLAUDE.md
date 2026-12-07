@@ -5,7 +5,7 @@ IT 블로그 원고를 자동으로 쓰는 프로젝트에, 리서치 자료를 
 
 ## 지금 있는 것 (블로그 원고)
 
-- `main.py`: 카테고리 A(해외 IT 뉴스, `rss_parser.py`)와 B(IT 취업 키워드, `keywords_queue.txt`)를 번갈아 골라 원고를 쓰고 `post_Category_{A|B}.md`로 저장, 슬랙 알림.
+- `main.py`: 카테고리 A(해외 IT 뉴스, `rss_parser.py`)와 B(IT 취업 키워드, `keywords_queue.txt`)를 번갈아 골라 원고를 쓰고 `post_Category_{A|B}.md`로 저장, Gmail SMTP로 이메일 알림(`GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD`, `NOTIFY_EMAIL_TO`).
 - `content_generator.py`: 블로그 원고 프롬프트. Gemini 호출은 `gemini_client.py`를 쓴다.
 - `keyword_extractor.py`: Serper로 키워드 큐 생성(수동 실행).
 - `.github/workflows/blog_automation.yml`: 주기 실행 후 결과를 커밋.
