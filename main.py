@@ -6,6 +6,16 @@ from rss_parser import fetch_latest_it_news
 from content_generator import select_best_topic_and_summarize, generate_mentoring_post, generate_news_post
 
 STATE_FILE = "category_state.txt"
+# 알림 메일에 넣을 저장소 주소. 깃 액션에서는 실행 중인 저장소·브랜치를 쓴다.
+DEFAULT_REPO_URL = "https://github.com/kimsj8912/blog_auto_project"
+
+
+def repo_links(filename):
+    """(저장소 주소, 원고 파일 주소). 파일 주소는 액션이 원고를 커밋·푸시한 뒤에 열린다."""
+    server, repo = os.getenv("GITHUB_SERVER_URL"), os.getenv("GITHUB_REPOSITORY")
+    repo_url = f"{server}/{repo}" if server and repo else DEFAULT_REPO_URL
+    branch = os.getenv("GITHUB_REF_NAME") or "main"
+    return repo_url, f"{repo_url}/blob/{branch}/{filename}"
 
 def get_next_category():
     """이전 실행 기록을 읽어 이번에 실행할 카테고리를 결정합니다."""
@@ -82,6 +92,7 @@ def send_email_notification(category, title, filename):
     # 받는 사람을 비워 두면 보내는 계정으로 보냅니다. 여러 명은 쉼표로 구분합니다.
     recipients = os.getenv("NOTIFY_EMAIL_TO") or sender
 
+    repo_url, file_url = repo_links(filename)
     msg = EmailMessage()
     msg["Subject"] = f"[블로그 자동화] 새 원고 생성 완료: {title}"
     msg["From"] = sender
@@ -91,7 +102,8 @@ def send_email_notification(category, title, filename):
         f"* 카테고리: {category}\n"
         f"* 제목: {title}\n"
         f"* 파일명: {filename}\n\n"
-        "GitHub 저장소에서 원고를 확인해 주세요! 🚀\n"
+        f"원고 보기: {file_url}\n"
+        f"저장소: {repo_url}\n"
     )
     try:
         with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30) as smtp:
