@@ -128,3 +128,12 @@ def test_schemas_convert_for_gemini():
     for schema in (Analysis, Perspective, MessagePlan, Storyboard, Critique):
         config = types.GenerateContentConfig(response_mime_type="application/json", response_schema=schema)
         assert config.response_schema is schema
+
+
+def test_blog_draft_markdown_is_a_source(tmp_path):
+    """깃 액션은 블로그 원고(post_Category_*.md)를 숏츠 원문으로 쓴다."""
+    post = tmp_path / "post_Category_A.md"
+    post.write_text("# 기업가치 1,300억 원 AI 스타트업의 종료\n\n안녕하세요.\n\n## 1. 서비스 종료\n본문", encoding="utf-8")
+    doc = sources.load_source(str(post))
+    assert doc.title == "기업가치 1,300억 원 AI 스타트업의 종료"
+    assert "서비스 종료" in doc.text

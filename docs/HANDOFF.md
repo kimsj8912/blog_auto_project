@@ -84,7 +84,8 @@
   - 음성·영상: 첫 장면 말 시작 전 여백 0.6→0.1초, 마지막 장면 끝 여백 0.9→0.6초(`--sync-only`로 예전 실행에도 적용). 후킹 첫 줄은 첫 프레임부터 떠 있다
 
 - [x] **8. 깃 액션으로 숏츠 만들기** (`.github/workflows/shorts_pipeline.yml`, 2026-12-09): Actions 탭 → Shorts Pipeline → Run workflow
-  - 입력: 원문 주소(기본 arXiv 2303.10130), 답장 기다릴 시간(기본 60분), 승인 건너뛰기(시험용)
+  - 입력: 원문 주소(비워 두면 블로그 원고부터), 답장 기다릴 시간(기본 60분), 승인 건너뛰기(시험용)
+  - 원문을 비우면 `main.py`로 블로그 원고를 먼저 쓰고(원고 알림 메일, 원고 커밋, 카테고리 순서도 넘어감) 그 원고(`post_Category_*.md`)를 숏츠 원문으로 쓴다. 이때 "원문"은 AI가 쓴 원고라, 원고 속 사실은 원래 기사와 따로 대조해야 한다
   - 순서: 대본(검사 오류면 `--from plan`으로 두 번까지 다시) → 검수 메일 → `review status --wait`로 답장 대기 → 음성 → 렌더(리눅스 라이브러리와 `remotion browser ensure`) → 영상을 같은 메일 스레드로 전달 → 실행 폴더를 Artifacts(`shorts-<실행 번호>`, 14일)로 올림
   - 시크릿: 블로그와 같은 `GEMINI_API_KEY`·`GMAIL_ADDRESS`·`GMAIL_APP_PASSWORD`·`NOTIFY_EMAIL_TO`에 더해 `TYPECAST_API_KEY`가 꼭 필요하다. 선택: `TYPECAST_VOICE_ID`(기본 서현), `REVIEW_EMAIL_TO`, `REVIEW_APPROVERS`, `SHORTS_PERSPECTIVE_MD`(관점 가이드 본문, 없으면 중립 해설)
   - 결과물은 레포에 커밋하지 않는다. 답장을 기다리는 동안 러너 시간이 쓰인다(공개 레포는 무료)
