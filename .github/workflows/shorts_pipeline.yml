@@ -1,15 +1,15 @@
 name: Shorts Pipeline
 
-# 원문 하나로 숏츠 영상을 만든다. 깃 액션 화면에서 수동으로 실행한다.
-#   대본(Gemini) → 검수 메일 → 메일 답장 "승인" 대기 → 음성(Typecast) → 영상(Remotion) → 영상을 같은 메일 스레드로 전달
+# 블로그 원고를 쓰고 그 원고로 숏츠 영상까지 만든다. 깃 액션 화면에서 수동으로 실행한다.
+#   블로그 원고(main.py, 원고 알림 메일·커밋) → 대본(Gemini) → 검수 메일 → 메일 답장 "승인" 대기 → 음성(Typecast) → 영상(Remotion) → 영상을 같은 메일 스레드로 전달
 # 결과 폴더(대본·검수 보고서·음성·영상)는 실행 화면의 Artifacts에서 받을 수 있다. 레포에는 커밋하지 않는다.
 on:
   workflow_dispatch:
     inputs:
       source:
-        description: "원문 주소(PDF·arXiv·웹 기사)"
-        required: true
-        default: "https://arxiv.org/abs/2303.10130"
+        description: "비워 두면 블로그 원고부터 써서 그 원고로 만든다. 원문 주소(PDF·arXiv·웹 기사)를 넣으면 원고 단계를 건너뛴다"
+        required: false
+        default: ""
       wait_minutes:
         description: "검수 메일 답장을 기다릴 최대 시간(분)"
         required: true
@@ -23,6 +23,9 @@ concurrency:
   group: shorts-pipeline
   cancel-in-progress: false
 
+permissions:
+  contents: write  # 블로그 원고 커밋
+
 jobs:
   shorts:
     runs-on: ubuntu-24.04
@@ -32,6 +35,7 @@ jobs:
       SOURCE: ${{ inputs.source }}
       WAIT_MINUTES: ${{ inputs.wait_minutes }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      SERPER_API_KEY: ${{ secrets.SERPER_API_KEY }}
       GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
       GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
       NOTIFY_EMAIL_TO: ${{ secrets.NOTIFY_EMAIL_TO }}
@@ -81,10 +85,40 @@ jobs:
             echo "관점 가이드가 없어 중립 해설로 씁니다."
           fi
 
+      - name: "4-1. 블로그 원고 쓰기(원고 알림 메일)"
+        if: ${{ inputs.source == '' }}
+        id: blog
+        run: |
+          before=$(cat category_state.txt 2>/dev/null || echo "")
+          python main.py
+          after=$(cat category_state.txt 2>/dev/null || echo "")
+          # main.py는 원고를 다 쓴 뒤에만 category_state.txt를 바꾼다.
+          if [ "$before" = "$after" ]; then
+            echo "::error::블로그 원고를 쓰지 못했습니다. 위 로그를 보세요."
+            exit 1
+          fi
+          echo "file=post_Category_${after}.md" >> "$GITHUB_OUTPUT"
+          echo "원고: post_Category_${after}.md"
+
+      - name: "4-2. 블로그 원고 커밋"
+        if: ${{ inputs.source == '' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add post_Category_*.md category_state.txt
+          git commit -m "🤖 Auto-generated: 블로그 원고 업데이트(숏츠 실행)" || echo "No changes to commit"
+          git pull --rebase -q origin "${GITHUB_REF_NAME}" && git push
+
+      - name: "4-3. 숏츠 원문 정하기"
+        run: |
+          if [ -n "$SOURCE" ]; then src="$SOURCE"; else src="${{ steps.blog.outputs.file }}"; fi
+          echo "SHORTS_SOURCE=$src" >> "$GITHUB_ENV"
+          echo "숏츠 원문: $src"
+
       - name: 5. 대본 만들기(분석 → 관점 → 메시지 설계 → 스토리보드 → 검사)
         run: |
           # Gemini 출력은 실행마다 달라서, 원문 대조 검사에 걸리면 스토리보드부터 두 번까지 다시 쓴다.
-          python -m shorts.pipeline --source "$SOURCE" --run-dir "$RUN_DIR" && exit 0
+          python -m shorts.pipeline --source "$SHORTS_SOURCE" --run-dir "$RUN_DIR" && exit 0
           for i in 1 2; do
             echo "::warning::원문 대조 검사 오류. 메시지 설계부터 다시 씁니다($i/2)."
             python -m shorts.pipeline --run-dir "$RUN_DIR" --from plan && exit 0

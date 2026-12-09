@@ -9,7 +9,7 @@ IT 블로그 원고를 자동으로 쓰는 프로젝트에, 리서치 자료를 
 - `content_generator.py`: 블로그 원고 프롬프트. Gemini 호출은 `gemini_client.py`를 쓴다.
 - `keyword_extractor.py`: Serper로 키워드 큐 생성(수동 실행).
 - `.github/workflows/blog_automation.yml`: 주기 실행 후 결과를 커밋.
-- `.github/workflows/shorts_pipeline.yml`: 숏츠를 수동 실행으로 끝까지 만든다(대본 → 검수 메일 → 답장 승인 대기 → 음성 → 렌더 → 영상 메일). 결과는 Artifacts.
+- `.github/workflows/shorts_pipeline.yml`: 블로그 원고부터 숏츠까지 수동 실행으로 끝까지 만든다(원고 → 대본 → 검수 메일 → 답장 승인 대기 → 음성 → 렌더 → 영상 메일). 결과는 Artifacts.
 
 ## 숏츠 파이프라인 (진행 중)
 
