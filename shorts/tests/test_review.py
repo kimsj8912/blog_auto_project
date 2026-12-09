@@ -8,7 +8,7 @@ from shorts.pipeline.schemas import SourceDoc
 from shorts.review import __main__ as cli
 from shorts.review import approval, mail, message
 
-from .test_verify import good_storyboard
+from .test_verify import good_storyboard, make_critique, make_plan
 
 ME = "bot@gmail.com"
 BOSS = "boss@example.com"
@@ -106,6 +106,17 @@ def test_send_refuses_when_verify_failed(run_dir):
 def test_dry_run_sends_nothing(run_dir, capsys):
     assert cli.main(["send", "--run-dir", str(run_dir), "--dry-run"], io()) == 0
     assert FakeSMTP.sent == [] and "답장 첫 줄에" in capsys.readouterr().out
+
+
+def test_mail_shows_thesis_hook_and_ending_first(run_dir, capsys):
+    (run_dir / "plan.json").write_text(make_plan().model_dump_json(), encoding="utf-8")
+    (run_dir / "critique.json").write_text(make_critique().model_dump_json(), encoding="utf-8")
+    assert cli.main(["send", "--run-dir", str(run_dir), "--dry-run"], io()) == 0
+    out = capsys.readouterr().out
+    glance = out.index("■ 한눈에")
+    assert glance < out.index("■ 장면")
+    assert "핵심 메시지: 자동화가 퍼지면" in out and "후킹: 자동화가 오면 누가 더 받을까요?" in out
+    assert "엔딩: " in out and "주제 5/5" in out
 
 
 def test_reply_approve_then_deliver(run_dir):

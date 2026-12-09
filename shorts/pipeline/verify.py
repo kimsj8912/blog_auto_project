@@ -9,7 +9,7 @@ from dataclasses import asdict, dataclass
 from typing import Literal
 
 from . import timing
-from .schemas import Analysis, Perspective, Storyboard
+from .schemas import Analysis, MessagePlan, Perspective, Storyboard
 
 Level = Literal["error", "warning", "check"]
 
@@ -115,7 +115,7 @@ def _words(text: str) -> list[str]:
 
 
 def verify(source_text: str, analysis: Analysis, perspective: Perspective,
-           storyboard: Storyboard) -> Report:
+           storyboard: Storyboard, plan: MessagePlan | None = None) -> Report:
     issues: list[Issue] = []
     add = lambda level, where, msg: issues.append(Issue(level, where, msg))  # noqa: E731
     source_norm = normalize_text(source_text)
@@ -164,7 +164,7 @@ def verify(source_text: str, analysis: Analysis, perspective: Perspective,
         if uses_interp:
             if not s.on_screen_text or not s.on_screen_text[0].strip().startswith(INTERPRETATION_LABEL):
                 add("error", where, f"해석 장면인데 화면 첫 줄에 '{INTERPRETATION_LABEL}' 표시가 없습니다.")
-            if s.purpose != "interpretation":
+            if s.purpose not in ("interpretation", "closing"):
                 add("warning", where, "해석을 쓰는데 purpose가 interpretation이 아닙니다.")
         elif s.purpose in ("context", "point") and not s.claim_ids:
             add("warning", where, "원문 내용 장면인데 근거 claim이 없습니다.")
@@ -210,6 +210,8 @@ def verify(source_text: str, analysis: Analysis, perspective: Perspective,
     if [s.index for s in scenes] != list(range(1, len(scenes) + 1)):
         add("warning", "구성", "장면 번호가 1부터 차례대로가 아닙니다.")
 
+    _check_story(add, scenes, plan)
+
     seconds = timing.estimate_seconds([s.narration for s in scenes])
     low, high = timing.TARGET_SECONDS
     if seconds > timing.HARD_MAX_SECONDS:
@@ -218,6 +220,63 @@ def verify(source_text: str, analysis: Analysis, perspective: Perspective,
         add("warning", "길이", f"예상 길이 {seconds:.0f}초(목표 {low}~{high}초).")
 
     return Report(issues=issues, estimated_seconds=seconds)
+
+
+# ── 이야기 구조(주제·후킹·엔딩) ──────────────────────
+# 모두 경고다. 정확성 오류와 달리 사람이 보고 넘길 수 있다.
+
+# 엔딩이 후킹을 회수하는지 볼 때 빼는 흔한 말
+_STOPWORDS = {"있습니다", "합니다", "입니다", "그런데", "그래서", "우리", "해석", "여러분", "지금", "이제", "정말",
+              "있을까요", "할까요", "수도", "있는", "하는", "되는", "에서", "으로"}
+
+
+def _keywords(text: str) -> set[str]:
+    """두 글자 이상 낱말(한글은 앞 두 글자로 줄여 조사 차이를 무시한다)."""
+    out = set()
+    for w in re.findall(r"[가-힣]{2,}|[A-Za-z]{2,}|\d+(?:\.\d+)?%?", text):
+        if w in _STOPWORDS:
+            continue
+        out.add(w[:2] if re.match(r"[가-힣]", w) else w.lower())
+    return out
+
+
+def _check_story(add, scenes, plan: MessagePlan | None) -> None:
+    from .stages import HOOK_BANNED, HOOK_MAX_CHARS, HOOK_SCREEN_MAX_CHARS  # 순환 import 피함
+
+    if not scenes:
+        return
+    hook, closing = scenes[0], scenes[-1]
+    if hook.purpose == "hook":
+        n = timing.speech_chars(hook.narration)
+        if n > HOOK_MAX_CHARS:
+            add("warning", "후킹", f"후킹 내레이션이 {n}자입니다(권장 {HOOK_MAX_CHARS}자 안, 약 4초). 첫 3초에 핵심이 들리게 줄이세요.")
+        if hook.on_screen_text and len(hook.on_screen_text[0]) > HOOK_SCREEN_MAX_CHARS:
+            add("warning", "후킹", f"후킹 화면 첫 줄이 {len(hook.on_screen_text[0])}자입니다(권장 {HOOK_SCREEN_MAX_CHARS}자 안).")
+        banned = [b for b in HOOK_BANNED if b in hook.narration]
+        if banned:
+            add("warning", "후킹", "후킹에 흔한 도입 표현이 있습니다: " + ", ".join(banned))
+
+    if closing.purpose == "closing" and len(scenes) > 1:
+        if closing.narration.rstrip().endswith("?"):
+            add("warning", "엔딩", "엔딩이 질문으로 끝납니다. 후킹의 질문에 답하고 끝내세요.")
+        earlier = {cid for s in scenes[:-1] for cid in s.claim_ids}
+        new = [cid for cid in closing.claim_ids if cid not in earlier]
+        if new:
+            add("warning", "엔딩", f"엔딩에서 앞에 없던 근거({', '.join(new)})를 꺼냅니다. 새 내용 없이 마무리하세요.")
+        hook_words = _keywords(hook.narration + " " + " ".join(hook.on_screen_text))
+        end_words = _keywords(closing.narration + " " + " ".join(closing.on_screen_text))
+        if hook_words and not hook_words & end_words:
+            add("warning", "엔딩", "엔딩이 후킹의 단어를 다시 쓰지 않습니다. 처음 던진 질문을 회수하는지 확인하세요.")
+
+    if plan is None:
+        return
+    core = set(plan.thesis_claim_ids)
+    if core and not any(core & set(s.claim_ids) for s in scenes[:2]):
+        add("warning", "주제", "핵심 메시지의 근거가 두 번째 장면까지 나오지 않습니다. 주제를 앞에서 밝히세요.")
+    allowed = core | set(plan.supporting_claim_ids)
+    for s in scenes:
+        if s.purpose == "point" and s.claim_ids and not set(s.claim_ids) & allowed:
+            add("warning", "주제", f"장면 {s.index}이(가) 핵심 메시지와 근거에 없는 claim만 씁니다. 주제를 흐리지 않는지 보세요.")
 
 
 def _check_quote(add, where: str, quote: str, source_norm: str) -> None:

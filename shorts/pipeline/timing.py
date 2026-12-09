@@ -16,9 +16,14 @@ def speech_chars(text: str) -> int:
     return len("".join(text.split()))
 
 
+# 첫 장면은 바로 말을 시작하고(0.1초), 마지막 장면은 짧게 끝낸다(0.6초). shorts/voice와 같다.
+EDGE_SAVING_SECONDS = (0.6 - 0.1) + (0.9 - 0.6)
+
+
 def estimate_seconds(narrations: list[str]) -> float:
     speech = sum(speech_chars(n) for n in narrations) / CHARS_PER_SECOND
-    return speech + SCENE_PADDING_SECONDS * len(narrations)
+    saving = EDGE_SAVING_SECONDS if len(narrations) > 1 else 0.0
+    return speech + SCENE_PADDING_SECONDS * len(narrations) - saving
 
 
 def target_chars_low() -> int:

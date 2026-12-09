@@ -25,6 +25,13 @@ from shorts.review import approval
 from . import sync, typecast
 
 LEAD_IN, TAIL = 0.6, 0.9  # 장면 앞뒤 여백(초). timing.SCENE_PADDING_SECONDS와 같다.
+# 숏츠는 첫 3초에 넘길지 정하므로 첫 장면은 바로 말을 시작한다. 마지막 장면은 반복 재생으로 이어지게 짧게 끝낸다.
+FIRST_LEAD_IN, LAST_TAIL = 0.1, 0.6
+
+
+def padding(pos: int, count: int) -> tuple[float, float]:
+    """장면 순서(0부터)에 따른 (말 시작 전, 끝난 뒤) 여백."""
+    return (FIRST_LEAD_IN if pos == 0 else LEAD_IN), (LAST_TAIL if pos == count - 1 else TAIL)
 
 
 def _letters(text: str) -> str:
@@ -38,16 +45,17 @@ def text_coverage(narration: str, words: list[typecast.Segment]) -> float:
     return min(len(got) / len(want), 1.0) if want else 1.0
 
 
-def scene_entry(index: int, narration: str, file: str, speech: typecast.Speech) -> dict:
+def scene_entry(index: int, narration: str, file: str, speech: typecast.Speech,
+                lead_in: float = LEAD_IN, tail: float = TAIL) -> dict:
     return {
         "index": index,
         "file": file,
         "narration": narration,
         "audio_seconds": round(speech.duration, 3),
         "estimated_seconds": round(timing.speech_chars(narration) / timing.CHARS_PER_SECOND, 2),
-        # 장면 길이는 음성 길이에 맞춘다: 말 시작 전 LEAD_IN, 끝난 뒤 TAIL.
-        "scene_seconds": round(LEAD_IN + speech.duration + TAIL, 3),
-        "speech_start": LEAD_IN,
+        # 장면 길이는 음성 길이에 맞춘다: 말 시작 전 lead_in, 끝난 뒤 tail.
+        "scene_seconds": round(lead_in + speech.duration + tail, 3),
+        "speech_start": lead_in,
         "text_coverage": round(text_coverage(narration, speech.words), 3),
         "words": [{"text": w.text, "start": w.start, "end": w.end} for w in speech.words],
     }
@@ -116,7 +124,7 @@ def main(argv=None, session=None) -> int:
         out.write_bytes(speech.audio)
         print(f"{speech.duration:.1f}초")
         if not args.sample:
-            entries[s.index] = scene_entry(s.index, s.narration, rel, speech)
+            entries[s.index] = scene_entry(s.index, s.narration, rel, speech, *padding(pos, len(scenes)))
 
     if args.sample:
         print(f"✅ 미리 듣기: {args.run_dir / 'voice_sample.wav'}")
@@ -129,6 +137,9 @@ def main(argv=None, session=None) -> int:
             continue
         if e.get("narration") != s.narration:
             print(f"⚠️ 장면 {s.index}: 대본이 음성과 다릅니다. --only {s.index}로 음성을 다시 만드세요.")
+        # 여백은 음성을 다시 만들지 않고 고칠 수 있다(예전 실행의 첫 장면 0.6초 여백).
+        lead, tail = padding(scenes.index(s), len(scenes))
+        e["speech_start"], e["scene_seconds"] = lead, round(lead + e["audio_seconds"] + tail, 3)
         # 5단계: 자막 표기와 화면 문구 시각. 크레딧 없이 --sync-only로 다시 계산할 수 있다.
         sync.annotate(e, s.on_screen_text, [n.display for n in s.numbers])
         ordered.append(e)

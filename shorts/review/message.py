@@ -3,7 +3,8 @@ from email.message import EmailMessage
 from email.utils import make_msgid
 from pathlib import Path
 
-from shorts.pipeline.schemas import SourceDoc, Storyboard
+from shorts.pipeline.report import glance
+from shorts.pipeline.schemas import Critique, MessagePlan, SourceDoc, Storyboard
 
 from .mail import MARK_HEADER, Settings
 
@@ -16,7 +17,8 @@ def subject(storyboard: Storyboard) -> str:
     return f"[숏츠 검수] {storyboard.title}"
 
 
-def review_body(storyboard: Storyboard, verify: dict, source: SourceDoc | None) -> str:
+def review_body(storyboard: Storyboard, verify: dict, source: SourceDoc | None,
+                plan: MessagePlan | None = None, critique: Critique | None = None) -> str:
     issues = verify.get("issues", [])
     count = {lv: sum(i["level"] == lv for i in issues) for lv in _LEVEL}
     lines = [
@@ -30,6 +32,7 @@ def review_body(storyboard: Storyboard, verify: dict, source: SourceDoc | None) 
         lines.append(f"원문: {source.title}" + (f" ({source.origin})" if source.origin.startswith("http") else ""))
     lines.append(f"예상 길이 약 {verify.get('estimated_seconds', 0):.0f}초 · 장면 {len(storyboard.scenes)}개 · "
                  f"경고 {count['warning']} · 사람 확인 {count['check']}")
+    lines += ["", "■ 한눈에"] + glance(storyboard, plan, critique)
     flagged = [i for i in issues if i["level"] in ("warning", "check")]
     if flagged:
         lines += ["", "■ 꼭 볼 항목"]
@@ -46,14 +49,15 @@ def review_body(storyboard: Storyboard, verify: dict, source: SourceDoc | None) 
 
 
 def review_request(settings: Settings, storyboard: Storyboard, verify: dict, source: SourceDoc | None,
-                   review_md: Path | None) -> EmailMessage:
+                   review_md: Path | None, plan: MessagePlan | None = None,
+                   critique: Critique | None = None) -> EmailMessage:
     msg = EmailMessage()
     msg["Subject"] = subject(storyboard)
     msg["From"] = settings.address
     msg["To"] = ", ".join(settings.to)
     msg["Message-ID"] = make_msgid(domain=settings.address.rsplit("@", 1)[-1])
     msg[MARK_HEADER] = "request"
-    msg.set_content(review_body(storyboard, verify, source))
+    msg.set_content(review_body(storyboard, verify, source, plan, critique))
     if review_md and review_md.exists():
         msg.add_attachment(review_md.read_bytes(), maintype="text", subtype="markdown", filename="review.md")
     return msg
