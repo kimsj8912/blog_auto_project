@@ -1,0 +1,145 @@
+name: Shorts Pipeline
+
+# 원문 하나로 숏츠 영상을 만든다. 깃 액션 화면에서 수동으로 실행한다.
+#   대본(Gemini) → 검수 메일 → 메일 답장 "승인" 대기 → 음성(Typecast) → 영상(Remotion) → 영상을 같은 메일 스레드로 전달
+# 결과 폴더(대본·검수 보고서·음성·영상)는 실행 화면의 Artifacts에서 받을 수 있다. 레포에는 커밋하지 않는다.
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "원문 주소(PDF·arXiv·웹 기사)"
+        required: true
+        default: "https://arxiv.org/abs/2303.10130"
+      wait_minutes:
+        description: "검수 메일 답장을 기다릴 최대 시간(분)"
+        required: true
+        default: "60"
+      skip_approval:
+        description: "메일 승인 없이 바로 영상까지 만들기(시험용)"
+        type: boolean
+        default: false
+
+concurrency:
+  group: shorts-pipeline
+  cancel-in-progress: false
+
+jobs:
+  shorts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      RUN_DIR: .local/runs/gha-${{ github.run_id }}
+      SOURCE: ${{ inputs.source }}
+      WAIT_MINUTES: ${{ inputs.wait_minutes }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GMAIL_ADDRESS: ${{ secrets.GMAIL_ADDRESS }}
+      GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+      NOTIFY_EMAIL_TO: ${{ secrets.NOTIFY_EMAIL_TO }}
+      REVIEW_EMAIL_TO: ${{ secrets.REVIEW_EMAIL_TO }}
+      REVIEW_APPROVERS: ${{ secrets.REVIEW_APPROVERS }}
+      TYPECAST_API_KEY: ${{ secrets.TYPECAST_API_KEY }}
+      # 목소리 서현. 바꾸려면 TYPECAST_VOICE_ID 시크릿을 넣는다.
+      TYPECAST_VOICE_ID: ${{ secrets.TYPECAST_VOICE_ID || 'tc_69f2e455ea79fd197aa0476f' }}
+      TYPECAST_MODEL: ssfm-v30
+      TYPECAST_TEMPO: "0.9"
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: 1. 코드 가져오기
+        uses: actions/checkout@v7
+
+      - name: 2. 필요한 키 확인
+        run: |
+          missing=()
+          for k in GEMINI_API_KEY GMAIL_ADDRESS GMAIL_APP_PASSWORD TYPECAST_API_KEY; do
+            [ -n "${!k}" ] || missing+=("$k")
+          done
+          if [ ${#missing[@]} -gt 0 ]; then
+            echo "::error::레포 Settings → Secrets and variables → Actions에 시크릿을 넣어 주세요: ${missing[*]}"
+            exit 1
+          fi
+
+      - name: 3. 파이썬 준비
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            shorts/requirements.txt
+      - run: pip install -r shorts/requirements.txt
+
+      - name: 4. 관점 가이드(있으면)
+        env:
+          PERSPECTIVE_MD: ${{ secrets.SHORTS_PERSPECTIVE_MD }}
+        run: |
+          mkdir -p .local
+          if [ -n "$PERSPECTIVE_MD" ]; then
+            printf '%s\n' "$PERSPECTIVE_MD" > .local/perspective.md
+            echo "관점 가이드를 씁니다(SHORTS_PERSPECTIVE_MD)."
+          else
+            echo "관점 가이드가 없어 중립 해설로 씁니다."
+          fi
+
+      - name: 5. 대본 만들기(분석 → 관점 → 메시지 설계 → 스토리보드 → 검사)
+        run: |
+          # Gemini 출력은 실행마다 달라서, 원문 대조 검사에 걸리면 스토리보드부터 두 번까지 다시 쓴다.
+          python -m shorts.pipeline --source "$SOURCE" --run-dir "$RUN_DIR" && exit 0
+          for i in 1 2; do
+            echo "::warning::원문 대조 검사 오류. 메시지 설계부터 다시 씁니다($i/2)."
+            python -m shorts.pipeline --run-dir "$RUN_DIR" --from plan && exit 0
+          done
+          echo "::error::세 번 모두 검사 오류가 났습니다. Artifacts의 review.md를 보세요."
+          exit 1
+
+      - name: 6. 검수 메일 보내기
+        if: ${{ !inputs.skip_approval }}
+        run: |
+          code=0; python -m shorts.review send --run-dir "$RUN_DIR" || code=$?
+          # 2는 "보냈고 답장 대기"
+          [ "$code" -eq 0 ] || [ "$code" -eq 2 ]
+
+      - name: "7. 메일 답장 기다리기(첫 줄에 승인, 또는 반려와 고칠 내용)"
+        if: ${{ !inputs.skip_approval }}
+        run: |
+          code=0; python -m shorts.review status --run-dir "$RUN_DIR" --wait "$WAIT_MINUTES" || code=$?
+          if [ "$code" -ne 0 ]; then
+            echo "::error::승인되지 않았습니다(반려 또는 ${WAIT_MINUTES}분 안에 답장 없음). 다시 실행하세요."
+            exit 1
+          fi
+
+      - name: 8. 음성 만들기(Typecast)
+        run: python -m shorts.voice --run-dir "$RUN_DIR" ${{ inputs.skip_approval && '--skip-approval' || '' }}
+
+      - name: 9. 노드 준비
+        uses: actions/setup-node@v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: shorts/video/package-lock.json
+      - name: 10. 렌더 준비(크롬과 리눅스 라이브러리)
+        working-directory: shorts/video
+        run: |
+          npm ci
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libnss3 libdbus-1-3 libatk1.0-0 libgbm-dev libasound2t64 libxrandr2 \
+            libxkbcommon-dev libxfixes3 libxcomposite1 libxdamage1 libatk-bridge2.0-0 libpango-1.0-0 libcairo2 libcups2
+          npx remotion browser ensure
+
+      - name: 11. 영상 만들기(Remotion)
+        working-directory: shorts/video
+        run: npm run render -- --run-dir "../../$RUN_DIR" ${{ inputs.skip_approval && '--skip-approval' || '' }}
+
+      - name: 12. 영상을 메일로 보내기
+        if: ${{ !inputs.skip_approval }}
+        run: python -m shorts.review deliver --run-dir "$RUN_DIR"
+
+      - name: 13. 결과 폴더 올리기
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: shorts-${{ github.run_id }}
+          path: ${{ env.RUN_DIR }}
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
